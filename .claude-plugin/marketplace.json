@@ -1,0 +1,16 @@
+{
+  "name": "40tude",
+  "owner": {
+    "name": "40tude",
+    "url": "https://www.40tude.fr"
+  },
+  "description": "Claude Code plugins by 40tude.",
+  "plugins": [
+    {
+      "name": "ms-rust",
+      "source": "./plugins/ms-rust",
+      "description": "Microsoft Pragmatic Rust Guidelines: guidelines skill, lint setup command, Rust reviewer subagent.",
+      "category": "development"
+    }
+  ]
+}
