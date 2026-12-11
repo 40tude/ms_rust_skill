@@ -1,0 +1,102 @@
+# Checks every day whether Microsoft changed the guidelines (all.txt).
+# If so, rebuilds the plugin with tools/build.ps1 and opens (or updates) a
+# pull request. GitHub emails the repo owner about the new PR.
+# Nothing is ever merged automatically: review, test locally, then merge.
+
+name: Check upstream all.txt
+
+# --- Triggers ---------------------------------------------------------------
+on:
+  schedule:
+    # cron: minute hour day-of-month month day-of-week, in UTC.
+    # Every day at 06:17 UTC (an odd minute: GitHub is busy on the hour).
+    - cron: "17 6 * * *"
+  # Adds a "Run workflow" button in the Actions tab, for manual runs.
+  workflow_dispatch:
+
+# --- Rights of the temporary GITHUB_TOKEN -------------------------------------
+# Default is read-only (repo setting). This workflow needs to push a branch
+# and open a pull request, nothing more.
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  check:
+    # A fresh Ubuntu VM for each run. PowerShell 7 (pwsh) is preinstalled.
+    runs-on: ubuntu-latest
+    # Every "run:" step uses bash with -e (stop on error) and -o pipefail.
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      # 1. The VM starts empty: clone this repo into it.
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      # 2. Download all.txt and compare it with tools/all.txt, without the
+      #    "It was last generated on:" line. Microsoft regenerates all.txt
+      #    with the current date on every push to their repo (README, CI...),
+      #    so the date alone changes often while the guidelines do not.
+      #    The result goes to $GITHUB_OUTPUT, read by the next steps.
+      - name: Compare with upstream
+        id: compare
+        run: |
+          url=https://microsoft.github.io/rust-guidelines/agents/all.txt
+          curl -fsSL "$url" -o "$RUNNER_TEMP/all.txt"
+          strip() { grep -v '^It was last generated on:' "$1"; }
+          if diff -q --strip-trailing-cr <(strip tools/all.txt) <(strip "$RUNNER_TEMP/all.txt") > /dev/null; then
+            echo "Guidelines unchanged."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            date=$(grep -oP 'It was last generated on:\s*\K\d{4}-\d{2}-\d{2}' "$RUNNER_TEMP/all.txt")
+            echo "Guidelines changed upstream (all.txt of $date)."
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "date=$date" >> "$GITHUB_OUTPUT"
+          fi
+
+      # 3. Rebuild the plugin from the file just compared. Same as
+      #    "./tools/build.ps1 -Download", without downloading a second time.
+      #    The log (warnings included) is kept for the PR description.
+      #    "claude plugin validate" is skipped: Claude Code is not installed here.
+      - name: Rebuild plugin
+        if: steps.compare.outputs.changed == 'true'
+        run: |
+          cp "$RUNNER_TEMP/all.txt" tools/all.txt
+          pwsh -NoProfile -File tools/build.ps1 2>&1 | tee "$RUNNER_TEMP/build.log"
+
+      # 4. Prepare the PR description: checklist + build log.
+      - name: Write PR body
+        if: steps.compare.outputs.changed == 'true'
+        run: |
+          {
+            echo "Microsoft published a new \`all.txt\` (${{ steps.compare.outputs.date }})."
+            echo "This PR was rebuilt by \`tools/build.ps1\`. Before merging:"
+            echo
+            echo "- [ ] Read the build log below, look for \`WARNING\` (new section, image pattern)."
+            echo "- [ ] Review the diff of \`tools/all.txt\` and of the generated files."
+            echo "- [ ] Check out the branch, run \`claude plugin validate .\` and test (article, section 6)."
+            echo
+            echo "<details><summary>Build log</summary>"
+            echo
+            echo '```text'
+            cat "$RUNNER_TEMP/build.log"
+            echo '```'
+            echo
+            echo "</details>"
+          } > "$RUNNER_TEMP/pr-body.md"
+
+      # 5. Commit on a fixed branch and open the PR. If a PR from a previous
+      #    run is still open, it is updated instead of opening a new one.
+      - name: Open or update pull request
+        if: steps.compare.outputs.changed == 'true'
+        uses: peter-evans/create-pull-request@v8
+        with:
+          branch: upstream/all-txt
+          delete-branch: true
+          commit-message: "feat: rebuild from all.txt of ${{ steps.compare.outputs.date }}"
+          title: "Rebuild from all.txt of ${{ steps.compare.outputs.date }}"
+          body-path: ${{ runner.temp }}/pr-body.md
+          labels: upstream-update
+          assignees: 40tude

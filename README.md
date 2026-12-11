@@ -57,6 +57,14 @@ If you installed the old version by hand, delete `~/.claude/skills/ms-rust` (Win
 
 Then review `git diff`, commit, push. Hints for new sections go in `$ReadWhen` in `tools/build.ps1`; the build warns when one is missing.
 
+### Automatic upstream check
+
+`.github/workflows/check-upstream.yml` runs every day at 06:17 UTC (or by hand: Actions tab, "Run workflow"). When the guidelines changed, it rebuilds the plugin and opens (or updates) a pull request labeled `upstream-update`; GitHub emails the notification. Review, test locally, then merge: nothing is merged automatically.
+
+The comparison ignores the `It was last generated on:` line: Microsoft regenerates `all.txt` with the current date on every push to their repo, even when no guideline changed. When the content did change, that new date becomes the plugin version as usual.
+
+> **60-day rule:** GitHub pauses scheduled workflows in a public repo after 60 days without activity (commits, merged PRs). It sends a warning email first. To resume: Actions tab, "Check upstream all.txt", "Enable workflow".
+
 `legacy/` keeps the 2025-2026 version (`new-skill.ps1`, hand-copied skill) for reference.
 
 ## License
