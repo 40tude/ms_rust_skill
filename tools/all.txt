@@ -3530,3 +3530,4 @@ should be free to do so.
 
 ---
 
+FAKE LINE: simulates an outdated all.txt (test of check-upstream workflow)
